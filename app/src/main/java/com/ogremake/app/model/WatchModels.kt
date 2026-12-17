@@ -143,7 +143,7 @@ enum class WatchCompression(val code: Int, val label: String) {
 
 @Immutable
 data class WatchFaceLayout(
-    val timePosition: Int = 0, // 0 = Top, 1 = Bottom
+    val timePosition: Int = 0, // 0 = Above / Top, 1 = Below / Bottom
     val topContent: Int = 1,   // 0 = Off, 1 = Date, 2 = Sleep, 3 = HR, 4 = Steps
     val bottomContent: Int = 4,
     val textColorArgb: Int = 0xFFFFFFFF.toInt(),
@@ -152,7 +152,8 @@ data class WatchFaceLayout(
     val thumbWidth: Int = 120,
     val thumbHeight: Int = 140,
     val compression: WatchCompression = WatchCompression.ORIGINAL,
-    val activeFaceIndex: Int = 1
+    val activeFaceIndex: Int = 1,
+    val supportTpls: List<Int> = emptyList()
 )
 
 @Immutable
@@ -174,10 +175,18 @@ data class WatchSettingsState(
     val dndStartM: Int = 0,
     val dndEndH: Int = 7,
     val dndEndM: Int = 0,
-    val notificationsEnabled: Boolean = false,
+    val cameraRemoteActive: Boolean = false,
     val weatherCity: String = "Local",
     val temperatureC: Int = 24,
     val weatherCode: Int = 0
+)
+
+@Immutable
+data class CloudWatchFaceItem(
+    val id: Int,
+    val previewUrl: String,
+    val fileUrl: String,
+    val tplId: Int = 0
 )
 
 @Immutable
@@ -189,16 +198,18 @@ data class BleLogEntry(
 )
 
 enum class ThemeSurfaceMode(val label: String) {
-    DARK("Dark Slate"),
+    DARK("OG Glass Dark"),
     AMOLED("Pure AMOLED"),
-    LIGHT("Daylight")
+    LIGHT("OG Frosted Light")
 }
 
 @Immutable
 data class AppThemeConfig(
-    val presetId: String = "cyber_teal",
+    val presetId: String = "og_space",
     val surfaceMode: ThemeSurfaceMode = ThemeSurfaceMode.DARK,
     val customAccentArgb: Long? = null,
-    val cardCornerDp: Int = 20,
+    val cardCornerDp: Int = 22,
+    val glassOpacity: Float = 0.72f,
+    val glowIntensity: Float = 0.75f,
     val compactMode: Boolean = false
 )
