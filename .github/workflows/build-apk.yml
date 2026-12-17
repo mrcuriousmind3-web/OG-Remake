@@ -44,18 +44,20 @@ jobs:
       - name: Build Release APK
         run: |
           set +e
-          gradle assembleRelease --no-daemon --console=plain --stacktrace > gradle.log 2>&1
+          gradle assembleRelease --no-daemon --console=plain > gradle.log 2>&1
           STATUS=$?
           cat gradle.log
           if [ "$STATUS" -ne 0 ]; then
             ERR_SUMMARY="$(python3 -c '
           import pathlib
-          txt = pathlib.Path("gradle.log").read_text(errors="replace")
-          lines = txt.splitlines()
-          picked = [l for l in lines if l.startswith("e: ") or "FAILURE:" in l or "What went wrong:" in l or "> Task " in l or "Error:" in l or "Exception" in l]
-          tail = lines[-60:]
-          out = "\n".join(picked[-30:] + ["--- TAIL ---"] + tail)
-          out = out[-3800:].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          lines = pathlib.Path("gradle.log").read_text(errors="replace").splitlines()
+          picked = []
+          for i, l in enumerate(lines):
+              if l.startswith("e:") or "> Task " in l and "FAILED" in l or "Error:" in l:
+                  picked.extend(lines[i:min(len(lines), i+4)])
+          if not picked:
+              picked = lines[-40:]
+          out = "\n".join(picked)[:3500].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
           print(out)
           ')"
             echo "::error::$ERR_SUMMARY"
