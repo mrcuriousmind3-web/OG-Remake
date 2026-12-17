@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Bloodtype
 import androidx.compose.material.icons.rounded.Favorite
@@ -31,11 +32,10 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Tab
@@ -64,9 +64,12 @@ import com.ogremake.app.model.SleepStageType
 import com.ogremake.app.model.SleepSummary
 import com.ogremake.app.model.VitalsSnapshot
 import com.ogremake.app.ui.theme.LocalOgThemeExtras
+import com.ogremake.app.ui.theme.OgGlassCard
 
 @Composable
 fun VitalsScreen(
+    initialSubTab: Int = 0,
+    onBack: (() -> Unit)? = null,
     heartRate: HeartRateSnapshot,
     sleepSummary: SleepSummary,
     vitals: VitalsSnapshot,
@@ -77,11 +80,32 @@ fun VitalsScreen(
     onToggleSpO2: (Boolean) -> Unit,
     onToggleBp: (Boolean) -> Unit
 ) {
-    var selectedSubTab by remember { mutableIntStateOf(0) }
+    var selectedSubTab by remember(initialSubTab) { mutableIntStateOf(initialSubTab.coerceIn(0, 2)) }
     val tabs = listOf("Heart Rate", "Sleep Ratio", "SpO2 & BP")
 
     Column(modifier = Modifier.fillMaxSize()) {
-        TabRow(selectedTabIndex = selectedSubTab) {
+        if (onBack != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.Rounded.ArrowBack, contentDescription = "Back")
+                }
+                Text(
+                    text = tabs[selectedSubTab],
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        TabRow(
+            selectedTabIndex = selectedSubTab,
+            containerColor = Color.Transparent
+        ) {
             tabs.forEachIndexed { idx, title ->
                 Tab(
                     selected = selectedSubTab == idx,
@@ -132,10 +156,7 @@ private fun HeartRateTab(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
+            OgGlassCard(accentTint = extras.heartColor) {
                 Column(
                     modifier = Modifier.padding(18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -145,7 +166,7 @@ private fun HeartRateTab(
                             .size(72.dp)
                             .scale(pulseScale)
                             .clip(CircleShape)
-                            .background(extras.heartColor.copy(alpha = 0.16f)),
+                            .background(extras.heartColor.copy(alpha = 0.18f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -191,10 +212,7 @@ private fun HeartRateTab(
         }
 
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
+            OgGlassCard(accentTint = extras.heartColor) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -217,10 +235,7 @@ private fun HeartRateTab(
         }
 
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
+            OgGlassCard {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Continuous Auto-Measure", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -329,10 +344,7 @@ private fun SleepRatioTab(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
+            OgGlassCard(accentTint = extras.deepSleepColor) {
                 Column(
                     modifier = Modifier.padding(18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -360,7 +372,7 @@ private fun SleepRatioTab(
                         modifier = Modifier.size(168.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        val trackColor = MaterialTheme.colorScheme.surfaceVariant
+                        val trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             val stroke = 18.dp.toPx()
                             if (sleep.totalSleepMin <= 0) {
@@ -427,10 +439,7 @@ private fun SleepRatioTab(
         }
 
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
+            OgGlassCard(accentTint = extras.lightSleepColor) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Stage Ratios", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     SleepRatioRow("Deep Sleep", sleep.deepMin, sleep.deepRatio, "Ideal 18–25%", extras.deepSleepColor)
@@ -443,10 +452,7 @@ private fun SleepRatioTab(
 
         if (sleep.segments.isNotEmpty()) {
             item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
+                OgGlassCard {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Sleep Stage Timeline", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Row(
@@ -517,7 +523,7 @@ private fun SleepRatioRow(
                 .height(8.dp)
                 .clip(RoundedCornerShape(50)),
             color = color,
-            trackColor = MaterialTheme.colorScheme.surfaceVariant
+            trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
         )
     }
 }
@@ -535,10 +541,7 @@ private fun OxygenAndBpTab(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
+            OgGlassCard(accentTint = extras.spo2Color) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -568,10 +571,7 @@ private fun OxygenAndBpTab(
         }
 
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
+            OgGlassCard(accentTint = extras.bpColor) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
