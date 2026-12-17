@@ -5,20 +5,20 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.IBinder
-import android.provider.Settings
-import android.service.notification.NotificationListenerService
-import android.service.notification.StatusBarNotification
+import android.util.Base64
 import androidx.core.app.NotificationCompat
 import com.ogremake.app.MainActivity
 import com.ogremake.app.OgRemakeApp
 import com.ogremake.app.R
 import com.ogremake.app.model.AppThemeConfig
+import com.ogremake.app.model.CloudWatchFaceItem
 import com.ogremake.app.model.OgWatchDefaults
 import com.ogremake.app.model.ThemeSurfaceMode
 import kotlinx.coroutines.CoroutineScope
@@ -28,10 +28,18 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+
+data class OgPreGalleryPreset(
+    val id: String,
+    val title: String,
+    val md5: String,
+    val bitmap: Bitmap
+)
 
 class PreferencesStore(context: Context) {
     private val prefs = context.getSharedPreferences("og_remake_prefs", Context.MODE_PRIVATE)
@@ -62,18 +70,22 @@ class PreferencesStore(context: Context) {
     }
 
     fun getThemeConfig(): AppThemeConfig {
-        val preset = prefs.getString("theme_preset", "cyber_teal") ?: "cyber_teal"
+        val preset = prefs.getString("theme_preset", "og_space") ?: "og_space"
         val modeName = prefs.getString("theme_surface", ThemeSurfaceMode.DARK.name) ?: ThemeSurfaceMode.DARK.name
         val surfaceMode = runCatching { ThemeSurfaceMode.valueOf(modeName) }.getOrDefault(ThemeSurfaceMode.DARK)
         val hasCustom = prefs.contains("theme_custom_accent")
         val customAccent = if (hasCustom) prefs.getLong("theme_custom_accent", 0L) else null
-        val corner = prefs.getInt("theme_corner_dp", 20)
+        val corner = prefs.getInt("theme_corner_dp", 22)
+        val glassOpacity = prefs.getFloat("theme_glass_opacity", 0.72f).coerceIn(0.35f, 0.96f)
+        val glowIntensity = prefs.getFloat("theme_glow_intensity", 0.75f).coerceIn(0f, 1f)
         val compact = prefs.getBoolean("theme_compact", false)
         return AppThemeConfig(
             presetId = preset,
             surfaceMode = surfaceMode,
             customAccentArgb = customAccent,
             cardCornerDp = corner,
+            glassOpacity = glassOpacity,
+            glowIntensity = glowIntensity,
             compactMode = compact
         )
     }
@@ -83,6 +95,8 @@ class PreferencesStore(context: Context) {
             .putString("theme_preset", config.presetId)
             .putString("theme_surface", config.surfaceMode.name)
             .putInt("theme_corner_dp", config.cardCornerDp)
+            .putFloat("theme_glass_opacity", config.glassOpacity)
+            .putFloat("theme_glow_intensity", config.glowIntensity)
             .putBoolean("theme_compact", config.compactMode)
         if (config.customAccentArgb != null) {
             editor.putLong("theme_custom_accent", config.customAccentArgb)
@@ -141,7 +155,7 @@ class WatchForegroundService : Service() {
             "Watch Connection",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Keeps OG Gravity smartwatch link & notifications active"
+            description = "Keeps OG Gravity smartwatch link active"
         }
         mgr.createNotificationChannel(ch)
     }
@@ -175,56 +189,97 @@ class WatchForegroundService : Service() {
     }
 }
 
-class WatchNotificationListener : NotificationListenerService() {
+object OgPresetAssetLoader {
 
-    private var lastSentKey: String = ""
-    private var lastSentAt: Long = 0L
-
-    override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        val item = sbn ?: return
-        val pkg = item.packageName ?: return
-        if (pkg == packageName || item.isOngoing) return
-
-        val extras = item.notification?.extras ?: return
-        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty().trim()
-        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty().trim()
-        val combined = listOf(title, text).filter { it.isNotEmpty() }.joinToString(": ")
-        if (combined.isEmpty()) return
-
-        val dedupKey = "$pkg|$combined"
-        val now = System.currentTimeMillis()
-        if (dedupKey == lastSentKey && now - lastSentAt < 2500L) return
-        lastSentKey = dedupKey
-        lastSentAt = now
-
-        val appType = when {
-            pkg.contains("whatsapp") -> 6
-            pkg.contains("instagram") -> 7
-            pkg.contains("facebook.orca") || pkg.contains("facebook.katana") -> 4
-            pkg.contains("twitter") || pkg.contains("x.android") -> 5
-            pkg.contains("telegram") -> 14
-            pkg.contains("gm") || pkg.contains("mail") -> 12
-            pkg.contains("messaging") || pkg.contains("mms") || pkg.contains("sms") -> 1
-            else -> 15
+    fun loadPreGalleryPresets(context: Context): List<OgPreGalleryPreset> {
+        val out = mutableListOf<OgPreGalleryPreset>()
+        val opts = BitmapFactory.Options().apply {
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+            inMutable = true
         }
-        OgRemakeApp.bleManager.pushNotification(appType, combined)
+        for (fileName in listOf("og_presets_1.json", "og_presets_2.json")) {
+            runCatching {
+                val jsonText = context.assets.open(fileName).bufferedReader().use { it.readText() }
+                val arr = JSONArray(jsonText)
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    val id = obj.getString("id")
+                    val title = obj.getString("title")
+                    val md5 = obj.optString("md5", "0".repeat(32))
+                    val rawBytes = Base64.decode(obj.getString("webp"), Base64.DEFAULT)
+                    val bmp = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, opts)
+                    if (bmp != null) {
+                        out.add(OgPreGalleryPreset(id, title, md5, bmp))
+                    }
+                }
+            }
+        }
+        return out
+    }
+}
+
+object WatchFaceStoreFetcher {
+
+    suspend fun fetchStoreFaces(tpls: List<Int>, page: Int = 1, size: Int = 24): Result<List<CloudWatchFaceItem>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val cleanTpls = if (tpls.isNotEmpty()) {
+                    tpls.distinct().joinToString(",")
+                } else {
+                    "1,2,3,4,5,48,49,50"
+                }
+                val encoded = URLEncoder.encode(cleanTpls, "UTF-8")
+                val url = URL("https://api.moyoung.com/v2/faces?tpls=$encoded&page=$page&size=$size")
+                val text = getText(url)
+                val root = JSONObject(text)
+                val arr = root.optJSONArray("faces") ?: return@runCatching emptyList()
+                val list = mutableListOf<CloudWatchFaceItem>()
+                for (i in 0 until arr.length()) {
+                    val f = arr.getJSONObject(i)
+                    val id = f.optInt("id", 0)
+                    val preview = f.optString("preview", "")
+                    val file = f.optString("file", "")
+                    val tplsArr = f.optJSONArray("tpls")
+                    val firstTpl = if (tplsArr != null && tplsArr.length() > 0) tplsArr.optInt(0, 0) else f.optInt("tpl", 0)
+                    if (preview.isNotEmpty()) {
+                        list.add(CloudWatchFaceItem(id = id, previewUrl = preview, fileUrl = file, tplId = firstTpl))
+                    }
+                }
+                list
+            }
+        }
+
+    suspend fun downloadBitmap(imageUrl: String): Result<Bitmap> = withContext(Dispatchers.IO) {
+        runCatching {
+            val conn = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 9000
+                readTimeout = 9000
+                requestMethod = "GET"
+            }
+            try {
+                val opts = BitmapFactory.Options().apply {
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                    inMutable = true
+                }
+                conn.inputStream.use { stream ->
+                    BitmapFactory.decodeStream(stream, null, opts) ?: error("Unable to decode image")
+                }
+            } finally {
+                conn.disconnect()
+            }
+        }
     }
 
-    companion object {
-        fun isEnabled(context: Context): Boolean {
-            val enabled = Settings.Secure.getString(
-                context.contentResolver,
-                "enabled_notification_listeners"
-            ) ?: return false
-            val flat = ComponentName(context, WatchNotificationListener::class.java).flattenToString()
-            return enabled.contains(flat)
+    private fun getText(url: URL): String {
+        val conn = (url.openConnection() as HttpURLConnection).apply {
+            connectTimeout = 8000
+            readTimeout = 8000
+            requestMethod = "GET"
         }
-
-        fun openSettings(context: Context) {
-            val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(intent)
+        return try {
+            conn.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            conn.disconnect()
         }
     }
 }
