@@ -11,6 +11,10 @@ on:
       - '.github/workflows/build-apk.yml'
   workflow_dispatch:
 
+concurrency:
+  group: og-remake-apk
+  cancel-in-progress: true
+
 permissions:
   contents: write
 
@@ -59,9 +63,6 @@ jobs:
                   if s not in seen:
                       seen.add(s)
                       picked.append(s)
-          og_lines = pathlib.Path("app/src/main/java/com/ogremake/app/ui/theme/OgTheme.kt").read_text(errors="replace").splitlines()[72:88]
-          picked.append("--- OgTheme lines 73-88 ---")
-          picked.extend(og_lines)
           out = "\n".join(picked)[:3800].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
           print(out)
           ')"
@@ -137,4 +138,4 @@ jobs:
           TAG="v1.0.${{ github.run_number }}"
           gh release create "$TAG" OG-Remake.apk \
             --title "OG Remake $TAG" \
-            --notes "OG Remake — Clean-room companion APK for OG Gravity (OG-QEQ3-2.0.8) & Crrepa/MoYoung smartwatches."
+            --notes "OG Remake — Glassmorphic OG Space UI, Animated Watch Face Gallery, OG Space Pre-Gallery Presets, & Play Protect Safe Build."
