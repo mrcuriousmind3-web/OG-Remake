@@ -209,6 +209,7 @@ class OgBleManager(private val context: Context) {
                 WatchAlarm(0, true, 7, 0, 0x3E, "Wake Up"),
                 WatchAlarm(1, false, 22, 30, 0x7F, "Wind Down")
             )
+            _watchFaceLayout.update { it.copy(supportTpls = listOf(1, 2, 3, 4, 5, 48, 49, 50)) }
             _statusMessage.value = "Previewing with simulated OG Gravity telemetry"
             log("SYS", byteArrayOf(), "Demo mode enabled")
         } else {
@@ -226,7 +227,7 @@ class OgBleManager(private val context: Context) {
             return
         }
         if (!hasScanPermission() || !hasConnectPermission()) {
-            _statusMessage.value = "Bluetooth permission required"
+            _statusMessage.value = "Bluetooth / Location permission required"
             return
         }
         val scanner = adapter.bluetoothLeScanner ?: run {
@@ -747,8 +748,13 @@ class OgBleManager(private val context: Context) {
                     _watchFaceLayout.value = CrrepaParsers.parseWatchFaceLayout(data, _watchFaceLayout.value)
                 }
                 0x29 -> {
-                    if (data.isNotEmpty()) {
-                        _watchFaceLayout.update { it.copy(activeFaceIndex = CrrepaParsers.u8(data[0])) }
+                    CrrepaParsers.parseSupportWatchFaces(data)?.let { (displayIdx, tpls) ->
+                        _watchFaceLayout.update {
+                            it.copy(
+                                activeFaceIndex = displayIdx,
+                                supportTpls = if (tpls.isNotEmpty()) tpls else it.supportTpls
+                            )
+                        }
                     }
                 }
                 0x7F -> {
@@ -827,7 +833,7 @@ class OgBleManager(private val context: Context) {
         sendCommand(CrrepaProtocol.syncTime(mtuPayloadLimit), "Sync time")
         sendCommand(CrrepaProtocol.queryFirmwareVersion(mtuPayloadLimit), "Query firmware")
         sendCommand(CrrepaProtocol.queryWatchFaceLayout(mtuPayloadLimit), "Query watchface layout")
-        sendCommand(CrrepaProtocol.queryDisplayWatchFace(mtuPayloadLimit), "Query active face")
+        sendCommand(CrrepaProtocol.queryDisplayWatchFace(mtuPayloadLimit), "Query active face & TPLs")
         sendCommand(CrrepaProtocol.queryTodaySteps(mtuPayloadLimit), "Query steps")
         sendCommand(CrrepaProtocol.queryTodaySleep(mtuPayloadLimit), "Query sleep")
         sendCommand(CrrepaProtocol.queryHistorySleep(0, true, mtuPayloadLimit), "Query REM sleep")
@@ -941,6 +947,19 @@ class OgBleManager(private val context: Context) {
         if (!_isDemoMode.value) sendCommand(CrrepaProtocol.findWatch(mtuPayloadLimit), "Find watch")
     }
 
+    fun toggleCameraRemote(active: Boolean) {
+        _settings.update { it.copy(cameraRemoteActive = active) }
+        if (!_isDemoMode.value) {
+            val pkt = if (active) CrrepaProtocol.enterCameraView(mtuPayloadLimit) else CrrepaProtocol.exitCameraView(mtuPayloadLimit)
+            sendCommand(pkt, if (active) "Enter Camera Remote" else "Exit Camera Remote")
+        }
+    }
+
+    fun sendWatchAlert(message: String) {
+        val text = message.trim().ifEmpty { "OG Remake: Hello from OG Space!" }
+        sendCommand(CrrepaProtocol.sendNotificationMessage(15, text, mtuPayloadLimit), "Send watch alert")
+    }
+
     fun updateGoalSteps(goal: Int) {
         _stepStats.update { it.copy(goalSteps = goal) }
         if (!_isDemoMode.value) {
@@ -1031,19 +1050,6 @@ class OgBleManager(private val context: Context) {
             }
             sendCommand(pkt, "DND=$enabled")
         }
-    }
-
-    fun updateNotificationForwarding(enabled: Boolean) {
-        _settings.update { it.copy(notificationsEnabled = enabled) }
-    }
-
-    fun pushNotification(appType: Int, message: String) {
-        if (!_settings.value.notificationsEnabled || _connectionState.value != WatchConnectionState.CONNECTED) return
-        if (_isDemoMode.value) return
-        sendCommand(
-            CrrepaProtocol.sendNotificationMessage(appType, message, mtuPayloadLimit),
-            "Notify type=$appType"
-        )
     }
 
     fun pushWeather(city: String, tempC: Int, weatherId: Int) {
