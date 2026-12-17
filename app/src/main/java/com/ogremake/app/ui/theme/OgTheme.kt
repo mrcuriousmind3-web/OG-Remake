@@ -75,7 +75,7 @@ data class OgThemeExtras(
     val heartColor: Color = Color(0xFFFF5A76),
     val deepSleepColor: Color = Color(0xFF7C4DFF),
     val lightSleepColor: Color = Color(0xFF38BDF8),
-    val remSleepColor: Color(0xFF00E5C3),
+    val remSleepColor: Color = Color(0xFF00E5C3),
     val awakeSleepColor: Color = Color(0xFFFFB74D),
     val stepsColor: Color = Color(0xFF00E5C3),
     val spo2Color: Color = Color(0xFF34D399),
