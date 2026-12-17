@@ -16,6 +16,8 @@ object CrrepaParsers {
 
     fun u16be(b0: Byte, b1: Byte): Int = (u8(b0) shl 8) or u8(b1)
 
+    fun u16le(b0: Byte, b1: Byte): Int = u8(b0) or (u8(b1) shl 8)
+
     fun u24le(bytes: ByteArray, offset: Int): Int {
         if (offset + 3 > bytes.size) return 0
         return u8(bytes[offset]) or (u8(bytes[offset + 1]) shl 8) or (u8(bytes[offset + 2]) shl 16)
@@ -183,6 +185,20 @@ object CrrepaParsers {
             idx += 8
         }
         return alarms
+    }
+
+    fun parseSupportWatchFaces(data: ByteArray): Pair<Int, List<Int>>? {
+        if (data.isEmpty()) return null
+        if (data.size == 1) return u8(data[0]) to emptyList()
+        val display = u16le(data[0], data[1]).let { raw ->
+            if (raw > 100 && u8(data[0]) in 1..20) u8(data[0]) else raw
+        }
+        val tpls = if (data.size > 2) {
+            (2 until data.size).map { u8(data[it]) }.filter { it > 0 }.distinct()
+        } else {
+            emptyList()
+        }
+        return display to tpls
     }
 
     fun parseWatchFaceLayout(data: ByteArray, current: WatchFaceLayout): WatchFaceLayout {
