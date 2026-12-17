@@ -44,7 +44,7 @@ jobs:
       - name: Build Release APK
         run: |
           set +e
-          gradle assembleRelease --no-daemon --console=plain > gradle.log 2>&1
+          gradle assembleRelease --no-daemon --no-build-cache --console=plain > gradle.log 2>&1
           STATUS=$?
           cat gradle.log
           if [ "$STATUS" -ne 0 ]; then
@@ -52,12 +52,17 @@ jobs:
           import pathlib
           lines = pathlib.Path("gradle.log").read_text(errors="replace").splitlines()
           picked = []
-          for i, l in enumerate(lines):
-              if l.startswith("e:") or "> Task " in l and "FAILED" in l or "Error:" in l:
-                  picked.extend(lines[i:min(len(lines), i+4)])
-          if not picked:
-              picked = lines[-40:]
-          out = "\n".join(picked)[:3500].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          seen = set()
+          for l in lines:
+              if l.startswith("e:") or ("FAILED" in l and "> Task " in l) or "FAILURE:" in l or l.startswith("* ") or "AAPT:" in l:
+                  s = l.replace("/home/runner/work/OG-Remake/OG-Remake/app/src/main/java/com/ogremake/app/", "")
+                  if s not in seen:
+                      seen.add(s)
+                      picked.append(s)
+          og_lines = pathlib.Path("app/src/main/java/com/ogremake/app/ui/theme/OgTheme.kt").read_text(errors="replace").splitlines()[72:88]
+          picked.append("--- OgTheme lines 73-88 ---")
+          picked.extend(og_lines)
+          out = "\n".join(picked)[:3800].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
           print(out)
           ')"
             echo "::error::$ERR_SUMMARY"
